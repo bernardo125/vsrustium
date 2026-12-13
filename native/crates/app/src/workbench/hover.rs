@@ -33,6 +33,7 @@ const PADDING_X: f32 = 8.;
 const PADDING_Y: f32 = 2.;
 const MAX_WIDTH: f32 = 700.;
 const TEXT_MAX_WIDTH: f32 = 500.;
+pub(super) const PARAGRAPH_MARGIN: f32 = 8.;
 const STATUS_BAR_HEIGHT: f32 = 22.;
 const POLICY_ACTION: &str = "View policy settings";
 /// CompositeMouseTracker's `_eventDebounceDelay` and WorkbenchHoverDelegate's `timeLimit`.
@@ -83,6 +84,8 @@ pub struct HoverOptions {
     /// `setupDelayedHover`'s `groupId`: moving to a target of the showing hover's group shows at once.
     group: Option<&'static str>,
     max_height_ratio: f32,
+    /// The top and bottom margin of a markdown paragraph in the hover (hoverWidget.css `p`).
+    paragraph_margin: f32,
     /// `persistence.sticky`: the hover stays until a click outside it or a key.
     sticky: bool,
     /// `AnchorAlignment.RIGHT`: above or below, the hover's right edge meets the target's.
@@ -96,13 +99,14 @@ pub struct HoverOptions {
 impl HoverOptions {
     /// getDefaultHoverDelegate('mouse'): tabs and Explorer rows.
     pub fn mouse() -> Self {
-        HoverOptions { position: HoverPosition::Below, follows_mouse: true, instant: false, group: None, max_height_ratio: 0.5, sticky: false, anchor_right: false, hide_on_key_down: true, extra_padding_x: 0. }
+        HoverOptions { position: HoverPosition::Below, follows_mouse: true, instant: false, group: None, max_height_ratio: 0.5, paragraph_margin: PARAGRAPH_MARGIN, sticky: false, anchor_right: false, hide_on_key_down: true, extra_padding_x: 0. }
     }
 
     /// scmHistoryViewPane.ts `_getHoverOptions` in the side bar: a delayed hover right of the row, the graph's rows one
     /// group so that moving to the next row shows its hover at once.
     pub fn history_item() -> Self {
-        HoverOptions { position: HoverPosition::Right, group: Some("scm-history-item"), follows_mouse: false, ..Self::mouse() }
+        // scm.css `.history-item-hover`: its paragraphs are 4px apart.
+        HoverOptions { position: HoverPosition::Right, group: Some("scm-history-item"), follows_mouse: false, paragraph_margin: 4., ..Self::mouse() }
     }
 
     /// quickInput.ts `QuickInputHoverDelegate`: WorkbenchHoverDelegate('mouse') whose hover a key down leaves shown.
@@ -118,7 +122,7 @@ impl HoverOptions {
 
     /// createInstantHoverDelegate: the title bar's actions and command center.
     pub fn instant() -> Self {
-        HoverOptions { position: HoverPosition::Above, follows_mouse: false, instant: true, group: None, max_height_ratio: 0.5, sticky: false, anchor_right: false, hide_on_key_down: true, extra_padding_x: 0. }
+        HoverOptions { position: HoverPosition::Above, follows_mouse: false, instant: true, group: None, max_height_ratio: 0.5, paragraph_margin: PARAGRAPH_MARGIN, sticky: false, anchor_right: false, hide_on_key_down: true, extra_padding_x: 0. }
     }
 
     /// statusbarPart.ts's WorkbenchHoverDelegate, with `maxHeightRatio: 0.9`.
@@ -154,7 +158,7 @@ impl HoverOptions {
 
     /// compositeBarActions.ts: `HoverStyle.Pointer` on the side away from the side bar.
     pub fn composite_bar(position: HoverPosition) -> Self {
-        HoverOptions { position, follows_mouse: false, instant: false, group: Some("composite-bar-actions"), max_height_ratio: 0.5, sticky: false, anchor_right: false, hide_on_key_down: true, extra_padding_x: 0. }
+        HoverOptions { position, follows_mouse: false, instant: false, group: Some("composite-bar-actions"), max_height_ratio: 0.5, paragraph_margin: PARAGRAPH_MARGIN, sticky: false, anchor_right: false, hide_on_key_down: true, extra_padding_x: 0. }
     }
 
     pub fn sticky(self) -> Self {
@@ -653,7 +657,9 @@ impl Workbench {
         }
         let measuring = is_markdown && hover.measured.get().is_none();
         if let Some(measured) = hover.measured.get() {
-            (content_width, content_height) = (measured.width, measured.height);
+            // The measured width is a rounded one: without the spare pixel the last word of the longest line can wrap,
+            // and the line it adds puts the end of the hover outside its box.
+            (content_width, content_height) = ((measured.width + 1.).min(measured.width.max(TEXT_MAX_WIDTH)), measured.height);
         }
         let padding_x = PADDING_X + hover.target.options.extra_padding_x;
         let size = Size { width: (content_width + 2. * padding_x).min(MAX_WIDTH - HOVER_BORDER_WIDTH) + HOVER_BORDER_WIDTH, height: content_height + 2. * PADDING_Y + HOVER_BORDER_WIDTH };
@@ -767,7 +773,12 @@ impl Workbench {
         )
         .absolute()
         .inset_0();
-        div().relative().max_w(px(TEXT_MAX_WIDTH)).whitespace_normal().child(self.markdown_blocks("workbench-hover", &blocks, style, "", cx)).child(measure)
+        let margin = hover.target.options.paragraph_margin;
+        let column = match margin == PARAGRAPH_MARGIN {
+            true => self.markdown_blocks("workbench-hover", &blocks, style, "", cx),
+            false => self.markdown_blocks_with_margin("workbench-hover", &blocks, style, margin, cx),
+        };
+        div().relative().max_w(px(TEXT_MAX_WIDTH)).whitespace_normal().child(column).child(measure)
     }
 
     /// hoverWidget.ts `HoverAction` in `.hover-row.status-bar`, over the panel's padding; hoverService.ts gives the row a top
