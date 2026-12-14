@@ -63,6 +63,7 @@ impl Workbench {
                 None => 0.,
             };
             let mut element = self.markdown_block(&format!("{id}-{index}"), block, style, "", cx).mt(px(gap));
+            // scm.css `hr { margin-bottom: 4px }` replaces hoverWidget.css's -4px: the next block's gap carries the 4px.
             if matches!(block, Block::Rule) {
                 element = element.mb(px(0.));
             }
